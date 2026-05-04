@@ -1,0 +1,71 @@
+version: "3.8"
+
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: imagecaption_mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - imagecaption_net
+
+  ml_service:
+    build: ./ml_service
+    container_name: imagecaption_ml
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    environment:
+      - WORKING_DIR=/app/artifacts
+      - ML_PORT=8000
+    networks:
+      - imagecaption_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  server:
+    build: ./server
+    container_name: imagecaption_server
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - MONGO_URI=mongodb://mongo:27017/imagecaption
+      - ML_SERVICE_URL=http://ml_service:8000
+      - JWT_SECRET=${JWT_SECRET:-change_this_in_production}
+      - NODE_ENV=production
+      - MAX_FILE_SIZE=5242880
+    depends_on:
+      - mongo
+      - ml_service
+    networks:
+      - imagecaption_net
+
+  nginx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: imagecaption_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - server
+    networks:
+      - imagecaption_net
+
+volumes:
+  mongo_data:
+
+networks:
+  imagecaption_net:
+    driver: bridge
